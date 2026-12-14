@@ -104,6 +104,7 @@
     line-height:1.5;
   }
   #dropHint button{
+    pointer-events:auto;
     margin-top:14px;
     font:inherit;
     font-size:12px;
@@ -411,9 +412,13 @@
   let lastPixel = null;
 
   function loadImage(file){
-    if(!file || !file.type || file.type.indexOf('image/') !== 0) return;
+    if(!file) return;
     const url = URL.createObjectURL(file);
     const img = new Image();
+    img.onerror = function(){
+      URL.revokeObjectURL(url);
+      alert('El navegador no pudo leer esta imagen (formato no soportado).');
+    };
     img.onload = function(){
       natW = img.naturalWidth;
       natH = img.naturalHeight;
