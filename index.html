@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ColorR — selector de color por píxel</title>
+<style>
+  :root{
+    --paper: #ECEDE6;
+    --panel: #F7F7F2;
+    --ink: #17181C;
+    --ink-soft: #5B5D57;
+    --line: #D3D4C9;
+    --line-strong: #B6B8AA;
+    --accent: #2F3E9E;
+    --accent-soft: #E4E6F7;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;}
+  body{
+    margin:0;
+    background:var(--paper);
+    color:var(--ink);
+    font-family:var(--sans);
+    display:flex;
+    flex-direction:column;
+  }
+
+  header{
+    display:flex;
+    align-items:baseline;
+    justify-content:space-between;
+    padding:22px 28px 14px;
+    border-bottom:1px solid var(--line);
+    flex-shrink:0;
+  }
+  header h1{
+    margin:0;
+    font-size:20px;
+    font-weight:700;
+    letter-spacing:-0.02em;
+  }
+  header h1 span{color:var(--accent);}
+  header p{
+    margin:0;
+    font-size:12.5px;
+    color:var(--ink-soft);
+    font-family:var(--mono);
+  }
+
+  main{
+    flex:1;
+    display:flex;
+    min-height:0;
+    padding:20px 28px 28px;
+    gap:20px;
+  }
+
+  /* ---- stage ---- */
+  .stage{
+    flex:1;
+    min-width:0;
+    position:relative;
+    border:1px solid var(--line);
+    border-radius:4px;
+    background:
+      radial-gradient(circle, var(--line) 1px, transparent 1px) 0 0/16px 16px,
+      var(--panel);
+    overflow:hidden;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    cursor:crosshair;
+  }
+  .stage.dragging{
+    outline:2px dashed var(--accent);
+    outline-offset:-8px;
+  }
+
+  #dropHint{
+    text-align:center;
+    color:var(--ink-soft);
+    pointer-events:none;
+    max-width:300px;
+  }
+  #dropHint .icon{
+    width:40px;height:40px;margin:0 auto 14px;
+    border:1.5px dashed var(--line-strong);
+    border-radius:6px;
+    display:flex;align-items:center;justify-content:center;
+    color:var(--line-strong);
+  }
+  #dropHint strong{
+    display:block;
+    color:var(--ink);
+    font-size:14px;
+    margin-bottom:4px;
+    font-weight:600;
+  }
+  #dropHint small{
+    font-size:12px;
+    line-height:1.5;
+  }
+  #dropHint button{
+    margin-top:14px;
+    font:inherit;
+    font-size:12px;
+    font-weight:600;
+    padding:7px 14px;
+    border-radius:3px;
+    border:1px solid var(--ink);
+    background:var(--ink);
+    color:var(--paper);
+    cursor:pointer;
+  }
+
+  #imgCanvas{
+    display:none;
+    image-rendering:auto;
+  }
+
+  #fileInput{display:none;}
+
+  .reload-tag{
+    position:absolute;
+    top:12px;
+    left:12px;
+    font-family:var(--mono);
+    font-size:10.5px;
+    color:var(--ink-soft);
+    background:var(--panel);
+    border:1px solid var(--line);
+    padding:4px 8px;
+    border-radius:3px;
+    display:none;
+    pointer-events:none;
+  }
+
+  /* ---- loupe ---- */
+  .loupe{
+    position:fixed;
+    width:168px;
+    height:168px;
+    border-radius:50%;
+    border:2px solid var(--ink);
+    box-shadow:0 6px 18px rgba(0,0,0,.28);
+    overflow:hidden;
+    pointer-events:none;
+    display:none;
+    background:var(--panel);
+    z-index:50;
+  }
+  .loupe canvas{
+    width:100%;
+    height:100%;
+    image-rendering:pixelated;
+  }
+  .loupe .center-mark{
+    position:absolute;
+    top:50%;left:50%;
+    width:11px;height:11px;
+    margin:-5.5px 0 0 -5.5px;
+    border:2px solid #fff;
+    box-shadow:0 0 0 1px rgba(0,0,0,.6);
+    border-radius:2px;
+  }
+  .loupe .zoom-tag{
+    position:absolute;
+    bottom:6px;left:0;right:0;
+    text-align:center;
+    font-family:var(--mono);
+    font-size:10px;
+    color:#fff;
+    text-shadow:0 1px 2px rgba(0,0,0,.7);
+  }
+
+  /* ---- panel ---- */
+  .panel{
+    width:280px;
+    flex-shrink:0;
+    display:flex;
+    flex-direction:column;
+    gap:16px;
+    min-height:0;
+  }
+
+  .card{
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:4px;
+    padding:16px;
+  }
+
+  .swatch{
+    width:100%;
+    aspect-ratio:1.9/1;
+    border-radius:4px;
+    border:1px solid var(--line);
+    margin-bottom:14px;
+    background:
+      linear-gradient(45deg, #ddd 25%, transparent 25%) -8px 0/16px 16px,
+      linear-gradient(-45deg, #ddd 25%, transparent 25%) -8px 0/16px 16px,
+      linear-gradient(45deg, transparent 75%, #ddd 75%) -8px 0/16px 16px,
+      linear-gradient(-45deg, transparent 75%, #ddd 75%) -8px 0/16px 16px,
+      #fff;
+    background-size:16px 16px;
+    position:relative;
+  }
+  .swatch .fill{
+    position:absolute;inset:0;
+    border-radius:3px;
+    background:transparent;
+  }
+
+  .value-row{
+    width:100%;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    font-family:var(--mono);
+    background:none;
+    border:none;
+    border-top:1px solid var(--line);
+    padding:9px 2px;
+    cursor:pointer;
+    text-align:left;
+  }
+  .value-row:first-of-type{border-top:none;}
+  .value-row .label{
+    font-size:10.5px;
+    color:var(--ink-soft);
+    letter-spacing:.03em;
+  }
+  .value-row .value{
+    font-size:13px;
+    font-weight:600;
+  }
+  .value-row:hover .value{color:var(--accent);}
+  .value-row .copied{
+    font-size:10px;
+    color:var(--accent);
+    opacity:0;
+    transition:opacity .15s;
+  }
+  .value-row.flash .copied{opacity:1;}
+
+  .card-title{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    margin-bottom:10px;
+  }
+  .card-title span{
+    font-size:11px;
+    font-weight:700;
+    letter-spacing:.03em;
+    color:var(--ink-soft);
+  }
+  .card-title button{
+    font:inherit;
+    font-family:var(--mono);
+    font-size:10.5px;
+    color:var(--ink-soft);
+    background:none;
+    border:none;
+    cursor:pointer;
+    text-decoration:underline;
+    text-underline-offset:2px;
+    padding:0;
+  }
+  .card-title button:hover{color:var(--accent);}
+
+  .history-card{
+    flex:1;
+    min-height:0;
+    display:flex;
+    flex-direction:column;
+    overflow:hidden;
+  }
+  .history-list{
+    overflow-y:auto;
+    display:grid;
+    grid-template-columns:repeat(6,1fr);
+    gap:6px;
+    padding-right:2px;
+  }
+  .history-list .empty{
+    grid-column:1/-1;
+    font-size:11.5px;
+    color:var(--ink-soft);
+    font-family:var(--mono);
+    padding:10px 0;
+  }
+  .chip{
+    aspect-ratio:1;
+    border-radius:3px;
+    border:1px solid var(--line);
+    cursor:pointer;
+    position:relative;
+  }
+  .chip.active{
+    outline:2px solid var(--accent);
+    outline-offset:1px;
+  }
+
+  footer{
+    padding:10px 28px 16px;
+    font-family:var(--mono);
+    font-size:10.5px;
+    color:var(--ink-soft);
+    border-top:1px solid var(--line);
+    flex-shrink:0;
+  }
+
+  @media (max-width:720px){
+    main{flex-direction:column;}
+    .panel{width:100%;flex-direction:row;flex-wrap:wrap;}
+    .card{flex:1;min-width:220px;}
+    .history-card{flex-basis:100%;max-height:160px;}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Color<span>R</span></h1>
+  <p>arrastrá una imagen · pasá el mouse · hacé clic para fijar el color</p>
+</header>
+
+<main>
+  <div class="stage" id="stage">
+    <div id="dropHint">
+      <div class="icon">↓</div>
+      <strong>Soltá una imagen acá</strong>
+      <small>o pegala con Ctrl+V</small><br>
+      <button id="browseBtn" type="button">Elegir archivo</button>
+    </div>
+    <canvas id="imgCanvas"></canvas>
+    <div class="reload-tag" id="reloadTag">soltá otra imagen para reemplazarla</div>
+    <input type="file" id="fileInput" accept="image/*">
+  </div>
+
+  <aside class="panel">
+    <div class="card">
+      <div class="swatch"><div class="fill" id="swatchFill"></div></div>
+      <button class="value-row" id="hexRow" type="button">
+        <span class="label">HEX</span>
+        <span class="value" id="hexValue">—</span>
+        <span class="copied">copiado</span>
+      </button>
+      <button class="value-row" id="rgbRow" type="button">
+        <span class="label">RGB</span>
+        <span class="value" id="rgbValue">—</span>
+        <span class="copied">copiado</span>
+      </button>
+    </div>
+
+    <div class="card history-card">
+      <div class="card-title">
+        <span>PALETA (0)</span>
+        <button id="clearHistory" type="button">vaciar</button>
+      </div>
+      <div class="history-list" id="historyList">
+        <div class="empty">los colores que fijes van a aparecer acá</div>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<footer>zoom con la rueda del mouse mientras apuntás a la imagen · el color activo se marca en el visor</footer>
+
+<div class="loupe" id="loupe">
+  <canvas id="loupeCanvas" width="168" height="168"></canvas>
+  <div class="center-mark"></div>
+  <div class="zoom-tag" id="zoomTag">12×</div>
+</div>
+
+<script>
+(function(){
+  const stage = document.getElementById('stage');
+  const dropHint = document.getElementById('dropHint');
+  const browseBtn = document.getElementById('browseBtn');
+  const fileInput = document.getElementById('fileInput');
+  const imgCanvas = document.getElementById('imgCanvas');
+  const imgCtx = imgCanvas.getContext('2d');
+  const reloadTag = document.getElementById('reloadTag');
+
+  const loupe = document.getElementById('loupe');
+  const loupeCanvas = document.getElementById('loupeCanvas');
+  const loupeCtx = loupeCanvas.getContext('2d');
+  const zoomTag = document.getElementById('zoomTag');
+
+  const swatchFill = document.getElementById('swatchFill');
+  const hexRow = document.getElementById('hexRow');
+  const rgbRow = document.getElementById('rgbRow');
+  const hexValue = document.getElementById('hexValue');
+  const rgbValue = document.getElementById('rgbValue');
+  const historyList = document.getElementById('historyList');
+  const clearHistoryBtn = document.getElementById('clearHistory');
+  const historyCountEl = document.querySelector('.card-title span');
+
+  let natCanvas = null, natCtx = null;
+  let natW = 0, natH = 0;
+  let dispRect = null; // {x,y,w,h} of the drawn image inside imgCanvas (css px)
+  let hasImage = false;
+  let zoom = 12;
+  let history = [];
+  let activeIdx = -1;
+  let lastPixel = null;
+
+  function loadImage(file){
+    if(!file || !file.type || file.type.indexOf('image/') !== 0) return;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = function(){
+      natW = img.naturalWidth;
+      natH = img.naturalHeight;
+      natCanvas = document.createElement('canvas');
+      natCanvas.width = natW;
+      natCanvas.height = natH;
+      natCtx = natCanvas.getContext('2d', {willReadFrequently:true});
+      natCtx.drawImage(img, 0, 0);
+      hasImage = true;
+      dropHint.style.display = 'none';
+      imgCanvas.style.display = 'block';
+      reloadTag.style.display = 'block';
+      drawFit();
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
+  }
+
+  function drawFit(){
+    if(!hasImage) return;
+    const availW = stage.clientWidth - 24;
+    const availH = stage.clientHeight - 24;
+    const scale = Math.min(availW / natW, availH / natH);
+    const cssW = Math.max(1, Math.round(natW * scale));
+    const cssH = Math.max(1, Math.round(natH * scale));
+    const dpr = window.devicePixelRatio || 1;
+
+    imgCanvas.style.width = cssW + 'px';
+    imgCanvas.style.height = cssH + 'px';
+    imgCanvas.width = Math.round(cssW * dpr);
+    imgCanvas.height = Math.round(cssH * dpr);
+    imgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    imgCtx.imageSmoothingEnabled = true;
+    imgCtx.drawImage(natCanvas, 0, 0, cssW, cssH);
+
+    const rect = imgCanvas.getBoundingClientRect();
+    const stageRect = stage.getBoundingClientRect();
+    dispRect = {
+      x: rect.left - stageRect.left,
+      y: rect.top - stageRect.top,
+      w: rect.width,
+      h: rect.height
+    };
+  }
+
+  window.addEventListener('resize', drawFit);
+
+  // ---- drag & drop / file picking ----
+  ['dragenter','dragover'].forEach(ev=>{
+    stage.addEventListener(ev, e=>{
+      e.preventDefault();
+      stage.classList.add('dragging');
+    });
+  });
+  ['dragleave','drop'].forEach(ev=>{
+    stage.addEventListener(ev, e=>{
+      e.preventDefault();
+      stage.classList.remove('dragging');
+    });
+  });
+  stage.addEventListener('drop', e=>{
+    const file = e.dataTransfer.files && e.dataTransfer.files[0];
+    loadImage(file);
+  });
+  browseBtn.addEventListener('click', ()=> fileInput.click());
+  fileInput.addEventListener('change', e=> loadImage(e.target.files[0]));
+  document.addEventListener('paste', e=>{
+    const items = e.clipboardData && e.clipboardData.items;
+    if(!items) return;
+    for(const it of items){
+      if(it.type.indexOf('image/') === 0){
+        loadImage(it.getAsFile());
+        break;
+      }
+    }
+  });
+
+  // ---- sampling ----
+  function pixelAt(clientX, clientY){
+    if(!hasImage || !dispRect) return null;
+    const stageRect = stage.getBoundingClientRect();
+    const localX = clientX - stageRect.left - dispRect.x;
+    const localY = clientY - stageRect.top - dispRect.y;
+    if(localX < 0 || localY < 0 || localX >= dispRect.w || localY >= dispRect.h) return null;
+    const px = Math.min(natW - 1, Math.max(0, Math.floor((localX / dispRect.w) * natW)));
+    const py = Math.min(natH - 1, Math.max(0, Math.floor((localY / dispRect.h) * natH)));
+    const d = natCtx.getImageData(px, py, 1, 1).data;
+    return {px, py, r:d[0], g:d[1], b:d[2]};
+  }
+
+  function toHex(r,g,b){
+    return '#' + [r,g,b].map(v => v.toString(16).padStart(2,'0')).join('').toUpperCase();
+  }
+
+  function renderLoupe(px, py, clientX, clientY){
+    const size = loupeCanvas.width; // 168
+    const region = Math.max(1, Math.round(size / zoom));
+    const half = Math.floor(region / 2);
+    let sx = px - half, sy = py - half;
+    sx = Math.max(0, Math.min(natW - region, sx));
+    sy = Math.max(0, Math.min(natH - region, sy));
+
+    loupeCtx.imageSmoothingEnabled = false;
+    loupeCtx.clearRect(0,0,size,size);
+    loupeCtx.drawImage(natCanvas, sx, sy, region, region, 0, 0, size, size);
+
+    if(zoom >= 8){
+      const cell = size / region;
+      loupeCtx.strokeStyle = 'rgba(0,0,0,.18)';
+      loupeCtx.lineWidth = 1;
+      loupeCtx.beginPath();
+      for(let i=1;i<region;i++){
+        loupeCtx.moveTo(i*cell, 0); loupeCtx.lineTo(i*cell, size);
+        loupeCtx.moveTo(0, i*cell); loupeCtx.lineTo(size, i*cell);
+      }
+      loupeCtx.stroke();
+    }
+
+    const margin = 20;
+    let left = clientX + 26;
+    let top = clientY - size - 26;
+    if(left + size > window.innerWidth - margin) left = clientX - size - 26;
+    if(top < margin) top = clientY + 26;
+    loupe.style.left = left + 'px';
+    loupe.style.top = top + 'px';
+    zoomTag.textContent = zoom + '×';
+  }
+
+  function updateSwatchDisplay(r,g,b){
+    const hex = toHex(r,g,b);
+    swatchFill.style.background = hex;
+    hexValue.textContent = hex;
+    rgbValue.textContent = 'rgb(' + r + ', ' + g + ', ' + b + ')';
+  }
+
+  function handleMove(clientX, clientY){
+    const p = pixelAt(clientX, clientY);
+    if(!p){ loupe.style.display = 'none'; return; }
+    lastPixel = p;
+    loupe.style.display = 'block';
+    renderLoupe(p.px, p.py, clientX, clientY);
+    updateSwatchDisplay(p.r, p.g, p.b);
+    activeIdx = -1;
+    renderHistoryHighlight();
+  }
+
+  stage.addEventListener('mousemove', e => handleMove(e.clientX, e.clientY));
+  stage.addEventListener('mouseleave', () => { loupe.style.display = 'none'; });
+  stage.addEventListener('wheel', e => {
+    if(!hasImage) return;
+    e.preventDefault();
+    zoom = Math.max(4, Math.min(48, zoom + (e.deltaY < 0 ? 2 : -2)));
+    if(lastPixel) renderLoupe(lastPixel.px, lastPixel.py, e.clientX, e.clientY);
+  }, {passive:false});
+
+  stage.addEventListener('click', e => {
+    if(!hasImage) return;
+    const p = pixelAt(e.clientX, e.clientY);
+    if(!p) return;
+    commitColor(p.r, p.g, p.b);
+  });
+
+  // touch support
+  stage.addEventListener('touchmove', e => {
+    if(e.touches.length){ handleMove(e.touches[0].clientX, e.touches[0].clientY); e.preventDefault(); }
+  }, {passive:false});
+  stage.addEventListener('touchend', () => {
+    if(lastPixel) commitColor(lastPixel.r, lastPixel.g, lastPixel.b);
+    loupe.style.display = 'none';
+  });
+
+  // ---- history ----
+  function commitColor(r,g,b){
+    updateSwatchDisplay(r,g,b);
+    const hex = toHex(r,g,b);
+    const existingIdx = history.findIndex(c => c.hex === hex);
+    if(existingIdx > -1){
+      activeIdx = existingIdx;
+    } else {
+      history.unshift({r,g,b,hex});
+      if(history.length > 30) history.pop();
+      activeIdx = 0;
+    }
+    renderHistory();
+  }
+
+  function renderHistory(){
+    historyCountEl.textContent = 'PALETA (' + history.length + ')';
+    historyList.innerHTML = '';
+    if(history.length === 0){
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = 'los colores que fijes van a aparecer acá';
+      historyList.appendChild(empty);
+      return;
+    }
+    history.forEach((c, i) => {
+      const chip = document.createElement('div');
+      chip.className = 'chip' + (i === activeIdx ? ' active' : '');
+      chip.style.background = c.hex;
+      chip.title = c.hex;
+      chip.addEventListener('click', () => {
+        activeIdx = i;
+        updateSwatchDisplay(c.r, c.g, c.b);
+        renderHistory();
+      });
+      historyList.appendChild(chip);
+    });
+  }
+  function renderHistoryHighlight(){
+    [...historyList.children].forEach((el, i) => el.classList && el.classList.toggle('active', i === activeIdx));
+  }
+
+  clearHistoryBtn.addEventListener('click', () => {
+    history = [];
+    activeIdx = -1;
+    renderHistory();
+  });
+
+  // ---- copy to clipboard ----
+  function bindCopy(row, getText){
+    row.addEventListener('click', async () => {
+      const text = getText();
+      if(text === '—') return;
+      try{
+        await navigator.clipboard.writeText(text);
+      }catch(err){
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      row.classList.add('flash');
+      setTimeout(() => row.classList.remove('flash'), 900);
+    });
+  }
+  bindCopy(hexRow, () => hexValue.textContent);
+  bindCopy(rgbRow, () => rgbValue.textContent);
+})();
+</script>
+</body>
+</html>
